@@ -379,7 +379,7 @@ function App() {
             <Zap size={24} color="#38bdf8" />
             <h1>FleetMaster <span>Pro</span></h1>
           </div>
-          <p>Real-Time Telemetry & Route Operations</p>
+          <p>Traffic-Aware Route Comparison (Simulated Playback)</p>
         </div>
         
         <div className="controls-card glass-panel">
@@ -387,7 +387,7 @@ function App() {
           <div className="points-status">
             <div className="status-indicator">
               <span className="dot active"></span>
-              {points.length} / 10 Depots Scheduled
+              {points.length} / 10 Points Placed (1 depot + up to 9 stops)
             </div>
             {points.length === 0 && <span className="hint">Click map to add Start Depot</span>}
           </div>
@@ -433,20 +433,26 @@ function App() {
               />
               <MetricBlock 
                 icon={Droplets} 
-                label="Fuel Cost" 
+                label="Est. Fuel" 
                 oldVal={results.old_algo.metrics.fuel_l} 
                 newVal={results.new_algo.metrics.fuel_l} 
                 unit="L" 
               />
               <MetricBlock 
                 icon={Wind} 
-                label="Carbon Footprint" 
+                label="Est. CO₂" 
                 oldVal={results.old_algo.metrics.co2_g / 1000} 
                 newVal={results.new_algo.metrics.co2_g / 1000} 
                 unit="kg" 
               />
             </div>
             
+            <p style={{fontSize: '11px', lineHeight: 1.5, color: '#94a3b8', margin: '10px 2px 0'}}>
+              Both routes are timed in the same forecast traffic
+              {results.departure_time_sec != null ? `, departing ${String(Math.floor(results.departure_time_sec / 3600)).padStart(2, '0')}:00` : ''}.
+              {' '}Percentages compare TD + ACO with Static + Greedy. Fuel and CO₂ are estimates from a simplified speed-band model.
+            </p>
+
             <div className="playback-controls glass-panel" style={{marginTop: '15px', padding: '15px'}}>
                <h3 style={{marginTop: 0}}>Playback Center</h3>
                <div className="progress-bar" style={{height: '6px', background: '#334155', borderRadius: '3px', overflow: 'hidden', margin: '15px 0'}}>
@@ -474,7 +480,7 @@ function App() {
            <div className="telemetry-overlay" style={{position: 'absolute', top: 20, right: 20, zIndex: 1000, display: 'flex', flexDirection: 'column', gap: '10px'}}>
               {(viewMode === 'both' || viewMode === 'new') && currentNewState && (
                   <div className="glass-panel" style={{borderLeft: '4px solid #10b981', padding: '10px 15px', minWidth: '220px', background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)'}}>
-                      <h4 style={{margin: '0 0 10px 0', color: '#34d399'}}>New Algo (Green)</h4>
+                      <h4 style={{margin: '0 0 10px 0', color: '#34d399'}}>TD + ACO (Green)</h4>
                       <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '5px'}}><span style={{color: '#94a3b8'}}>Road:</span> <strong style={{color: 'white', maxWidth: '120px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{currentNewState.currentSegment?.name || 'Arrived'}</strong></div>
                       <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '5px'}}><span style={{color: '#94a3b8'}}>Speed:</span> <strong style={{color: 'white'}}>{currentNewState.currentSegment ? Math.round(currentNewState.currentSegment.speed_kmh) : 0} km/h</strong></div>
                       <div style={{display: 'flex', justifyContent: 'space-between'}}><span style={{color: '#94a3b8'}}>Progress:</span> <strong style={{color: 'white'}}>{Math.min(100, Math.round((currentTime / results.new_algo.metrics.duration_sec)*100))}%</strong></div>
@@ -482,7 +488,7 @@ function App() {
               )}
               {(viewMode === 'both' || viewMode === 'old') && currentOldState && (
                   <div className="glass-panel" style={{borderLeft: '4px solid #e11d48', padding: '10px 15px', minWidth: '220px', background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)'}}>
-                      <h4 style={{margin: '0 0 10px 0', color: '#fb7185'}}>Old Algo (Red)</h4>
+                      <h4 style={{margin: '0 0 10px 0', color: '#fb7185'}}>Static + Greedy (Red)</h4>
                       <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '5px'}}><span style={{color: '#94a3b8'}}>Road:</span> <strong style={{color: 'white', maxWidth: '120px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{currentOldState.currentSegment?.name || 'Arrived'}</strong></div>
                       <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '5px'}}><span style={{color: '#94a3b8'}}>Speed:</span> <strong style={{color: 'white'}}>{currentOldState.currentSegment ? Math.round(currentOldState.currentSegment.speed_kmh) : 0} km/h</strong></div>
                       <div style={{display: 'flex', justifyContent: 'space-between'}}><span style={{color: '#94a3b8'}}>Progress:</span> <strong style={{color: 'white'}}>{Math.min(100, Math.round((currentTime / results.old_algo.metrics.duration_sec)*100))}%</strong></div>

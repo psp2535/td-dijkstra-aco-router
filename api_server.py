@@ -22,6 +22,13 @@ app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], all
 
 app_state = {}
 
+# Departure time used for both routes (seconds after midnight).
+# The bundled congestion table (data/processed/congestion_predictions.csv) only
+# covers 19:00-23:00. For any other hour no forecast exists and every grid cell
+# falls back to "free flow", so an evening departure is the only one for which
+# the forecast actually influences the routes.
+DEPARTURE_TIME_SEC = 19 * 3600.0
+
 def lat_lon_to_grid(lat, lon, bbox, grid_dims):
     min_lat, min_lon, max_lat, max_lon = bbox
     num_rows, num_cols = grid_dims
@@ -178,26 +185,33 @@ def evaluate_full_path_metrics(G, path, vehicle_config, is_td=False, start_time_
         "co2_g": co2_g
     }
 
-def solve_tsp_aco(distance_matrix, num_nodes, num_ants=20, max_iter=50):
+def solve_tsp_aco(distance_matrix, num_nodes, num_ants=20, max_iter=50, seed=0):
     """
     Miniature MMAS ACO solver tailored for the 10-target matrix.
-    Returns optimal sequence of indices (starting and ending at 0).
+    Returns the best sequence of indices found (starting and ending at 0).
+    It is a heuristic: the order is not guaranteed to be optimal.
+    The seed is fixed so that the same stops always give the same route.
     """
-    pheromones = np.ones((num_nodes, num_nodes))
+    rng = random.Random(seed)
+    tau_max = 1.0
+    tau_min = 0.02
+    pheromones = np.full((num_nodes, num_nodes), tau_max)
     best_seq = None
     best_cost = float('inf')
-    
+
     alpha = 1.0
     beta = 2.0
     evap = 0.1
-    
-    # Heuristic is 1/dist
+
+    # Heuristic is 1/travel time. Two stops snapped to the same intersection
+    # have a travel time of 0; treat that as one second so the pair is seen as
+    # very close instead of unreachable.
     eta = np.zeros((num_nodes, num_nodes))
     for i in range(num_nodes):
         for j in range(num_nodes):
-            if i != j and distance_matrix[i][j] > 0:
-                eta[i][j] = 1.0 / distance_matrix[i][j]
-                
+            if i != j and distance_matrix[i][j] != float('inf'):
+                eta[i][j] = 1.0 / max(distance_matrix[i][j], 1.0)
+
     for _ in range(max_iter):
         all_paths = []
         all_costs = []
@@ -216,9 +230,9 @@ def solve_tsp_aco(distance_matrix, num_nodes, num_ants=20, max_iter=50):
                     
                 total_p = sum(p for _, p in probs)
                 if total_p == 0:
-                    nxt = random.choice(list(unvisited))
+                    nxt = rng.choice(sorted(unvisited))
                 else:
-                    rand = random.uniform(0, total_p)
+                    rand = rng.uniform(0, total_p)
                     cum = 0
                     for n, p in probs:
                         cum += p
@@ -241,18 +255,20 @@ def solve_tsp_aco(distance_matrix, num_nodes, num_ants=20, max_iter=50):
                 best_cost = cost
                 best_seq = path
                 
-        # MMAS Update (only best ant deposits)
+        # MMAS update: evaporate, reinforce the best-so-far tour, limit the trails.
+        # The deposit is scaled by tau_max, not by 1/cost: costs are travel times
+        # in seconds, so 1/cost (about 0.0003) was far below the lower trail
+        # limit and the trails never told the ants anything.
         pheromones *= (1.0 - evap)
-        
+
         if best_seq is not None:
-            tau_delta = 1.0 / best_cost if best_cost > 0 else 0
             for i in range(len(best_seq) - 1):
                 u, v = best_seq[i], best_seq[i+1]
-                pheromones[u][v] += tau_delta
-            
+                pheromones[u][v] += evap * tau_max
+
         # Bounds
-        pheromones = np.clip(pheromones, 0.01, 5.0)
-        
+        pheromones = np.clip(pheromones, tau_min, tau_max)
+
     return best_seq
 
 def find_nearest_node(G, lon, lat):
@@ -324,13 +340,18 @@ def compare_routes(req: CompareRequest):
         if p:
             old_path.extend(p if i == 0 else p[1:])
             
-    old_metrics = evaluate_full_path_metrics(G, old_path, app_state["vehicle_config"], is_td=False)
+    departure_time_sec = DEPARTURE_TIME_SEC
+
+    # The old algorithm PLANS with fixed road speeds, but its route is then
+    # DRIVEN in the same forecast traffic as the new one. Timing the old route
+    # at fixed speeds and the new one in traffic would compare two different
+    # travel-time models, not two routes.
+    old_metrics = evaluate_full_path_metrics(G, old_path, app_state["vehicle_config"], is_td=True, start_time_sec=departure_time_sec)
     old_metrics["runtime_sec"] = time.time() - t0
-    
+
     # --- NEW ALGORITHM (TD-Dijkstra + MMAS ACO) ---
     t1 = time.time()
-    departure_time_sec = 8 * 3600.0
-    
+
     td_matrix = {}
     td_paths = {}
     
@@ -371,7 +392,11 @@ def compare_routes(req: CompareRequest):
     new_metrics["runtime_sec"] = time.time() - t1
     
     # 4. Extract Detailed Segments for Frontend Telemetry
-    old_segments = extract_path_segments(G, old_path, is_td=False, start_time_sec=departure_time_sec)
+    old_segments = extract_path_segments(G, old_path, is_td=True, start_time_sec=departure_time_sec,
+                                         predictions_map=app_state["predictions_map"],
+                                         global_ratios=app_state["global_ratios"],
+                                         cell_ratios=app_state["cell_ratios"],
+                                         free_flow_speeds=app_state["free_flow_speeds"])
     new_segments = extract_path_segments(G, new_path, is_td=True, start_time_sec=departure_time_sec, 
                                          predictions_map=app_state["predictions_map"], 
                                          global_ratios=app_state["global_ratios"], 
@@ -379,6 +404,7 @@ def compare_routes(req: CompareRequest):
                                          free_flow_speeds=app_state["free_flow_speeds"])
     
     return {
+        "departure_time_sec": departure_time_sec,
         "old_algo": {
             "segments": old_segments,
             "ordered_indices": old_seq,
