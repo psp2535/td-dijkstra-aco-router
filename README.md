@@ -98,7 +98,7 @@ The research study behind the project (current manuscript title: *Learning-Guide
 | **Traffic** | Fixed forecast table for one evening | Forecaster evaluated on held-out days |
 | **Evaluation** | None — an interactive illustration | Held-out test instances with paired statistical tests |
 
-The research code is kept in a separate repository, [BTP-Project](https://github.com/psp2535/BTP-Project), which at the time of writing still holds the earlier version of the pipeline.
+The research code, data and results are kept in a separate repository, [BTP-Project](https://github.com/psp2535/BTP-Project).
 
 ---
 
@@ -222,7 +222,7 @@ td-dijkstra-aco-router/
 └── docs/screenshot.png
 ```
 
-The repository also contains files of the earlier offline pipeline that the web app does **not** use: `main.py`, `generate_publication_figures.py`, `notebooks/`, the other modules under `src/` (for example `mmas_routing.py`, `astar_routing.py`, `gnn_embedding.py`, `tcfmu.py`) and the remaining files in `data/processed/` and `cache/`. They need packages that are not in `requirements.txt` and are kept only for reference.
+The repository holds only what the web app needs. The files of the earlier offline pipeline (`main.py`, the notebooks, the other routing and learning modules and their output files) were removed; they remain in the git history up to commit `43d858e`.
 
 ---
 
