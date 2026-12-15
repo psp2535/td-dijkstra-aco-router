@@ -100,6 +100,30 @@ The research study behind the project (current manuscript title: *Learning-Guide
 
 The research code, data and results are kept in a separate repository, [BTP-Project](https://github.com/psp2535/BTP-Project).
 
+### Results of the research study
+
+These results come from the revised manuscript (December 2026) and the result files in BTP-Project (`revision/results`, `revision/results_strongbl`). The demo shows them in the **Research study: results** panel. The demo itself does not run LG-ACO.
+
+The study plans a fleet with several depots and two vehicle classes for 20, 50 and 100 customers. Plans are made with congestion forecasts and costed under the speeds that were actually observed, on 90 test instances from held-out T-Drive days (30 per size, 3 colony seeds each). Every method gets the same budget of 2,000 constructed plans.
+
+**Mean realized cost per instance (£: fixed vehicle, driver and fuel cost)**
+
+| Method | 20 customers | 50 customers | 100 customers |
+|---|---:|---:|---:|
+| Classical ACO | 236.5 | 485.4 | 925.5 |
+| TD-ACO (time-dependent ACO) | 236.0 | 484.4 | 919.8 |
+| TD-ACO-CA (class-aware TD-ACO) | **233.8** | 451.9 | 838.4 |
+| LG-ACO (learning-guided ACO) | 237.8 | **435.3** | **775.0** |
+
+- Against TD-ACO, LG-ACO lowers the realized cost by **10.1%** (50 customers) and **15.7%** (100 customers). Against TD-ACO-CA it lowers the cost by 3.6% and 7.5%. For 20 customers there is no gain.
+- When the same time-dependent local search is applied to every method, these advantages shrink to about 5% and 5% against TD-ACO, and to 1.5% and 3% against TD-ACO-CA.
+- The external solver PyVRP, at matched computing time and with the same local search, is 1.5–2.2% cheaper than LG-ACO with local search at every size. **The improvement holds within the ant-colony framework; it is not state of the art.**
+- Ablations show that the gain over TD-ACO comes from decisions on fleet mix and on when to open routes. On these data, neither the congestion forecast nor the road-network graph embedding reduces cost.
+- The congestion forecaster TCFMu (XGBoost) reaches 65.4% state accuracy on held-out days. A historical profile reaches 59.9%.
+- Fuel, CO₂ and cost are estimates from a published emission model. They are not measurements, and the model was not calibrated against a particular fleet.
+
+Earlier versions of this project, including the first README of this repository, reported results for a GNN-enhanced "DeepACO" model ("23 % less CO₂", "75 % fewer iterations"). They could not be reproduced from the code and are withdrawn. DeepACO (Ye et al.) and IM-VRM (Saxena et al.) are prior work by other authors and are cited in the manuscript.
+
 ---
 
 ## 📊 Reported Metrics

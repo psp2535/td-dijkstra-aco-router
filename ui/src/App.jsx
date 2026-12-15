@@ -4,6 +4,7 @@ import 'leaflet/dist/leaflet.css';
 import { MapPin, Navigation, Zap, Droplets, Wind, Clock, ChevronRight, Play, Pause, RotateCcw, FastForward } from 'lucide-react';
 import axios from 'axios';
 import L from 'leaflet';
+import ResearchPanel from './ResearchPanel';
 
 // Fix generic leaflet icon
 delete L.Icon.Default.prototype._getIconUrl;
@@ -407,6 +408,8 @@ function App() {
             <button className="btn btn-clear" onClick={handleClear}>Reset</button>
           </div>
         </div>
+
+        <ResearchPanel />
         
         {results && !loading && (
           <div className="results-container">
