@@ -1,10 +1,20 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
-import { MapContainer, TileLayer, Marker, Polyline, useMapEvents, useMap } from 'react-leaflet';
+import { MapContainer, TileLayer, Marker, Polyline, Rectangle, useMapEvents, useMap } from 'react-leaflet';
 import 'leaflet/dist/leaflet.css';
-import { MapPin, Navigation, Zap, Droplets, Wind, Clock, ChevronRight, Play, Pause, RotateCcw, FastForward } from 'lucide-react';
+import { Navigation, Zap, Droplets, Wind, Clock, ChevronRight, Play, Pause, RotateCcw, FastForward } from 'lucide-react';
 import axios from 'axios';
 import L from 'leaflet';
 import ResearchPanel from './ResearchPanel';
+import { extractRouteState, averageSpeedKmh, routeTotals } from './routeState';
+
+// Routing area of the backend (api_server.py, /api/compare rejects points
+// outside it). Keep the two in step.
+const AREA = { latMin: 39.83, latMax: 39.97, lonMin: 116.32, lonMax: 116.48 };
+const AREA_BOUNDS = [[AREA.latMin, AREA.lonMin], [AREA.latMax, AREA.lonMax]];
+const inArea = (lat, lon) =>
+  lat >= AREA.latMin && lat <= AREA.latMax && lon >= AREA.lonMin && lon <= AREA.lonMax;
+
+const formatMinutes = sec => `${Math.round(sec / 60)} min`;
 
 // Fix generic leaflet icon
 delete L.Icon.Default.prototype._getIconUrl;
@@ -75,9 +85,13 @@ const createVehicleIcon = (color, bearing) => {
 };
 
 const MetricBlock = ({ icon: Icon, label, oldVal, newVal, unit, betterIsLower = true }) => {
+  const pct = oldVal === 0 ? 0 : ((newVal - oldVal) / oldVal) * 100;
+  const pctDiff = Math.abs(pct).toFixed(1);
+  // Differences that round to 0.0% are shown as equal, not as better or worse.
+  const isEqual = pctDiff === '0.0';
   const isBetter = betterIsLower ? newVal < oldVal : newVal > oldVal;
-  const pctDiff = oldVal === 0 ? 0 : Math.abs(((newVal - oldVal) / oldVal) * 100).toFixed(1);
-  const color = isBetter ? '#10b981' : '#f43f5e';
+  const color = isEqual ? '#94a3b8' : isBetter ? '#10b981' : '#f43f5e';
+  const arrow = isEqual ? '=' : (newVal < oldVal ? '↓' : '↑');
   const displayVal = newVal % 1 === 0 ? newVal : newVal.toFixed(2);
 
   return (
@@ -89,7 +103,7 @@ const MetricBlock = ({ icon: Icon, label, oldVal, newVal, unit, betterIsLower = 
       <div className="metric-values">
         <div className="metric-newval">{displayVal} <span className="unit">{unit}</span></div>
         <div className="metric-diff" style={{ color }}>
-          {isBetter ? '↓' : '↑'} {pctDiff}%
+          {arrow} {pctDiff}%
         </div>
       </div>
       <div className="metric-oldval">vs {oldVal.toFixed(2)} {unit}</div>
@@ -97,100 +111,51 @@ const MetricBlock = ({ icon: Icon, label, oldVal, newVal, unit, betterIsLower = 
   );
 };
 
-// --- SIMULATION LOGIC ---
+// Live telemetry of one vehicle. While driving: current road and its speed.
+// After arrival: the trip's average speed and total time (a stopped vehicle's
+// speed of 0 km/h says nothing about the route).
+const TelemetryCard = ({ title, borderColor, titleColor, state, segments, currentTime }) => {
+  const durationSec = routeTotals(segments).durationSec;
+  const row = { display: 'flex', justifyContent: 'space-between', marginBottom: '5px' };
+  const label = { color: '#94a3b8' };
+  const value = { color: 'white' };
+  const arrived = state.arrived;
+  const progress = durationSec > 0 ? Math.min(100, Math.round((currentTime / durationSec) * 100)) : 100;
+  const elapsed = Math.min(currentTime, durationSec);
 
-function extractRouteState(segments, currentTime) {
-  let timeAcc = 0;
-  let completedCoords = [];
-  let remainingCoords = [];
-  let currentSegment = null;
-  let currentCoord = null;
-  let bearing = 0;
-  
-  if (!segments || segments.length === 0) return null;
+  return (
+    <div className="glass-panel" style={{borderLeft: `4px solid ${borderColor}`, padding: '10px 15px', minWidth: '220px', background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)'}}>
+      <h4 style={{margin: '0 0 10px 0', color: titleColor}}>{title}</h4>
+      <div style={row}>
+        <span style={label}>Road:</span>
+        <strong style={{...value, maxWidth: '140px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>
+          {arrived ? 'Back at depot' : (state.currentSegment?.name || 'Unnamed Road')}
+        </strong>
+      </div>
+      <div style={row}>
+        <span style={label}>{arrived ? 'Avg. speed:' : 'Speed:'}</span>
+        <strong style={value}>
+          {Math.round(arrived ? averageSpeedKmh(segments) : state.currentSegment.speed_kmh)} km/h
+        </strong>
+      </div>
+      <div style={row}>
+        <span style={label}>{arrived ? 'Trip time:' : 'Elapsed:'}</span>
+        <strong style={value}>{arrived ? formatMinutes(durationSec) : `${formatMinutes(elapsed)} / ${formatMinutes(durationSec)}`}</strong>
+      </div>
+      <div style={{display: 'flex', justifyContent: 'space-between'}}>
+        <span style={label}>Progress:</span>
+        <strong style={value}>{progress}%</strong>
+      </div>
+    </div>
+  );
+};
 
-  for (let i = 0; i < segments.length; i++) {
-    const seg = segments[i];
-    if (timeAcc + seg.duration_sec < currentTime) {
-       // Completed segment
-       timeAcc += seg.duration_sec;
-       completedCoords.push(...seg.coords);
-    } else if (timeAcc <= currentTime && currentSegment === null) {
-       // Current segment
-       currentSegment = seg;
-       const timeInSeg = currentTime - timeAcc;
-       const fraction = seg.duration_sec === 0 ? 0 : timeInSeg / seg.duration_sec;
-       
-       const totalPoints = seg.coords.length;
-       if (totalPoints < 2) {
-           currentCoord = seg.coords[0];
-           completedCoords.push(currentCoord);
-           remainingCoords.push(currentCoord);
-       } else {
-           // Distance-based interpolation for smooth movement across uneven geometry
-           let totalDist = 0;
-           const dists = [];
-           for (let j = 0; j < totalPoints - 1; j++) {
-               const p0 = seg.coords[j];
-               const p1 = seg.coords[j+1];
-               const d = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]);
-               dists.push(d);
-               totalDist += d;
-           }
-           
-           const targetDist = fraction * totalDist;
-           let accum = 0;
-           let idx0 = 0;
-           let segFraction = 0;
-           
-           for (let j = 0; j < dists.length; j++) {
-               if (accum + dists[j] >= targetDist || j === dists.length - 1) {
-                   idx0 = j;
-                   segFraction = dists[j] === 0 ? 0 : (targetDist - accum) / dists[j];
-                   // clamp segFraction just in case
-                   segFraction = Math.max(0, Math.min(1, segFraction));
-                   break;
-               }
-               accum += dists[j];
-           }
-           
-           const idx1 = Math.min(idx0 + 1, totalPoints - 1);
-           const p0 = seg.coords[idx0];
-           const p1 = seg.coords[idx1];
-           
-           currentCoord = [
-             p0[0] + (p1[0] - p0[0]) * segFraction,
-             p0[1] + (p1[1] - p0[1]) * segFraction
-           ];
-           
-           const dy = p1[0] - p0[0];
-           const dx = p1[1] - p0[1];
-           bearing = Math.atan2(dx, dy) * 180 / Math.PI;
-           
-           completedCoords.push(...seg.coords.slice(0, idx0 + 1), currentCoord);
-           remainingCoords.push(currentCoord, ...seg.coords.slice(idx1));
-       }
-       timeAcc += seg.duration_sec;
-    } else {
-       // Remaining segment
-       remainingCoords.push(...seg.coords);
-    }
-  }
-  
-  if (!currentCoord && completedCoords.length > 0) {
-      currentCoord = completedCoords[completedCoords.length - 1];
-      bearing = 0;
-  }
-  
-  return { completedCoords, remainingCoords, currentCoord, currentSegment, bearing };
-}
-
-const AnimatedRoute = ({ segments, color, activeColor, dimColor, currentTime, totalDuration, isActive }) => {
+const AnimatedRoute = ({ segments, color, activeColor, dimColor, currentTime, isActive }) => {
   const state = useMemo(() => extractRouteState(segments, currentTime), [segments, currentTime]);
   
   if (!state || !state.currentCoord || !isActive) return null;
   
-  const isFinished = currentTime >= totalDuration;
+  const isFinished = state.arrived;
   
   return (
     <React.Fragment>
@@ -247,6 +212,7 @@ function App() {
   const [loading, setLoading] = useState(false);
   const [results, setResults] = useState(null);
   const [bounds, setBounds] = useState(null);
+  const [notice, setNotice] = useState(null);
   
   // Simulation State
   const [isPlaying, setIsPlaying] = useState(false);
@@ -259,8 +225,9 @@ function App() {
   
   const totalDuration = useMemo(() => {
     if (!results) return 0;
-    const oldDur = results.old_algo.metrics.duration_sec;
-    const newDur = results.new_algo.metrics.duration_sec;
+    // Same sums that decide when each vehicle has arrived (routeState.js).
+    const oldDur = routeTotals(results.old_algo.segments).durationSec;
+    const newDur = routeTotals(results.new_algo.segments).durationSec;
     return Math.max(oldDur, newDur);
   }, [results]);
 
@@ -313,20 +280,32 @@ function App() {
   };
   
   const handleMapClick = (latlng) => {
+    if (results || loading) {
+      // Points added now would not belong to the routes on the map.
+      setNotice('Press Reset to plan a new route.');
+      return;
+    }
+    if (!inArea(latlng.lat, latlng.lng)) {
+      setNotice('Place points inside the dashed box (central Beijing): routing works only there.');
+      return;
+    }
     if (points.length < 10) {
+      setNotice(null);
       setPoints([...points, { lat: latlng.lat, lon: latlng.lng }]);
     }
   };
-  
+
   const handleClear = () => {
     setPoints([]);
     setResults(null);
+    setNotice(null);
     handleReset();
   };
-  
+
   const handleCalculate = async () => {
     if (points.length < 2) return;
-    
+
+    setNotice(null);
     setLoading(true);
     try {
       const depot = points[0];
@@ -390,8 +369,10 @@ function App() {
               <span className="dot active"></span>
               {points.length} / 10 Points Placed (1 depot + up to 9 stops)
             </div>
-            {points.length === 0 && <span className="hint">Click map to add Start Depot</span>}
+            {points.length === 0 && <span className="hint">Click inside the dashed box on the map to add the start depot</span>}
+            {points.length === 1 && <span className="hint">Now click to add delivery stops</span>}
           </div>
+          {notice && <p className="hint" style={{color: '#fbbf24', margin: '8px 0 0'}}>{notice}</p>}
           
           <div className="button-group">
             <button 
@@ -407,6 +388,11 @@ function App() {
             </button>
             <button className="btn btn-clear" onClick={handleClear}>Reset</button>
           </div>
+          {loading && (
+            <p className="hint" style={{margin: '8px 0 0'}}>
+              The server sleeps when idle; the first request can take up to a minute.
+            </p>
+          )}
         </div>
 
         <ResearchPanel />
@@ -459,7 +445,7 @@ function App() {
             <div className="playback-controls glass-panel" style={{marginTop: '15px', padding: '15px'}}>
                <h3 style={{marginTop: 0}}>Playback Center</h3>
                <div className="progress-bar" style={{height: '6px', background: '#334155', borderRadius: '3px', overflow: 'hidden', margin: '15px 0'}}>
-                  <div className="progress-fill" style={{width: `${(currentTime / totalDuration) * 100}%`, height: '100%', background: '#38bdf8', transition: 'width 0.1s linear'}}></div>
+                  <div className="progress-fill" style={{width: `${totalDuration > 0 ? Math.min(100, (currentTime / totalDuration) * 100) : 100}%`, height: '100%', background: '#38bdf8', transition: 'width 0.1s linear'}}></div>
                </div>
                <div className="control-buttons" style={{display: 'flex', justifyContent: 'center', gap: '15px'}}>
                   <button className="btn btn-clear" style={{padding: '8px'}} onClick={handleReset}><RotateCcw size={20}/></button>
@@ -482,20 +468,12 @@ function App() {
         {results && (
            <div className="telemetry-overlay" style={{position: 'absolute', top: 20, right: 20, zIndex: 1000, display: 'flex', flexDirection: 'column', gap: '10px'}}>
               {(viewMode === 'both' || viewMode === 'new') && currentNewState && (
-                  <div className="glass-panel" style={{borderLeft: '4px solid #10b981', padding: '10px 15px', minWidth: '220px', background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)'}}>
-                      <h4 style={{margin: '0 0 10px 0', color: '#34d399'}}>TD + ACO (Green)</h4>
-                      <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '5px'}}><span style={{color: '#94a3b8'}}>Road:</span> <strong style={{color: 'white', maxWidth: '120px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{currentNewState.currentSegment?.name || 'Arrived'}</strong></div>
-                      <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '5px'}}><span style={{color: '#94a3b8'}}>Speed:</span> <strong style={{color: 'white'}}>{currentNewState.currentSegment ? Math.round(currentNewState.currentSegment.speed_kmh) : 0} km/h</strong></div>
-                      <div style={{display: 'flex', justifyContent: 'space-between'}}><span style={{color: '#94a3b8'}}>Progress:</span> <strong style={{color: 'white'}}>{Math.min(100, Math.round((currentTime / results.new_algo.metrics.duration_sec)*100))}%</strong></div>
-                  </div>
+                  <TelemetryCard title="TD + ACO (Green)" borderColor="#10b981" titleColor="#34d399"
+                      state={currentNewState} segments={results.new_algo.segments} currentTime={currentTime} />
               )}
               {(viewMode === 'both' || viewMode === 'old') && currentOldState && (
-                  <div className="glass-panel" style={{borderLeft: '4px solid #e11d48', padding: '10px 15px', minWidth: '220px', background: 'rgba(15, 23, 42, 0.85)', backdropFilter: 'blur(8px)'}}>
-                      <h4 style={{margin: '0 0 10px 0', color: '#fb7185'}}>Static + Greedy (Red)</h4>
-                      <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '5px'}}><span style={{color: '#94a3b8'}}>Road:</span> <strong style={{color: 'white', maxWidth: '120px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>{currentOldState.currentSegment?.name || 'Arrived'}</strong></div>
-                      <div style={{display: 'flex', justifyContent: 'space-between', marginBottom: '5px'}}><span style={{color: '#94a3b8'}}>Speed:</span> <strong style={{color: 'white'}}>{currentOldState.currentSegment ? Math.round(currentOldState.currentSegment.speed_kmh) : 0} km/h</strong></div>
-                      <div style={{display: 'flex', justifyContent: 'space-between'}}><span style={{color: '#94a3b8'}}>Progress:</span> <strong style={{color: 'white'}}>{Math.min(100, Math.round((currentTime / results.old_algo.metrics.duration_sec)*100))}%</strong></div>
-                  </div>
+                  <TelemetryCard title="Static + Greedy (Red)" borderColor="#e11d48" titleColor="#fb7185"
+                      state={currentOldState} segments={results.old_algo.segments} currentTime={currentTime} />
               )}
            </div>
         )}
@@ -512,6 +490,10 @@ function App() {
             maxZoom={19}
           />
           <MapClickHandler onMapClick={handleMapClick} />
+          {!results && (
+            <Rectangle bounds={AREA_BOUNDS} interactive={false}
+              pathOptions={{ color: '#38bdf8', weight: 2, dashArray: '6 8', fill: false }} />
+          )}
           {bounds && <FitBounds bounds={bounds} />}
           
           {/* User Input Points */}
@@ -534,7 +516,6 @@ function App() {
                  activeColor="#f43f5e"
                  dimColor="#881337"
                  currentTime={currentTime}
-                 totalDuration={results.old_algo.metrics.duration_sec}
                  isActive={viewMode === 'both' || viewMode === 'old'}
               />
               
@@ -545,7 +526,6 @@ function App() {
                  activeColor="#34d399"
                  dimColor="#064e3b"
                  currentTime={currentTime}
-                 totalDuration={results.new_algo.metrics.duration_sec}
                  isActive={viewMode === 'both' || viewMode === 'new'}
               />
               
