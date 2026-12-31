@@ -39,7 +39,12 @@ const FitBounds = ({ bounds }) => {
   const map = useMap();
   useEffect(() => {
     if (bounds) {
-      map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15, animate: true, duration: 1 });
+      // On phones the trip cards sit along the bottom of the map: keep the route above them.
+      const narrow = window.matchMedia('(max-width: 820px)').matches;
+      const padding = narrow
+        ? { paddingTopLeft: [30, 30], paddingBottomRight: [30, 150] }
+        : { padding: [50, 50] };
+      map.fitBounds(bounds, { ...padding, maxZoom: 15, animate: true, duration: 1 });
     }
   }, [bounds, map]);
   return null;
@@ -118,7 +123,7 @@ const MetricBlock = ({ icon: Icon, label, oldVal, newVal, unit, betterIsLower = 
 // speed of 0 km/h says nothing about the route).
 const TelemetryCard = ({ title, borderColor, titleColor, state, segments, currentTime }) => {
   const durationSec = routeTotals(segments).durationSec;
-  const row = { display: 'flex', justifyContent: 'space-between', marginBottom: '5px' };
+  const row = { display: 'flex', justifyContent: 'space-between', gap: '8px', marginBottom: '5px' };
   const label = { color: '#94a3b8' };
   const value = { color: 'white' };
   const arrived = state.arrived;
@@ -130,7 +135,7 @@ const TelemetryCard = ({ title, borderColor, titleColor, state, segments, curren
       <h4 style={{margin: '0 0 10px 0', color: titleColor}}>{title}</h4>
       <div style={row}>
         <span style={label}>Road:</span>
-        <strong style={{...value, maxWidth: '140px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>
+        <strong className="tele-road" style={{...value, maxWidth: '140px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis'}}>
           {arrived ? 'Back at depot' : (state.currentSegment?.name || 'Unnamed Road')}
         </strong>
       </div>

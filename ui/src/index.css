@@ -508,19 +508,32 @@ body {
     min-height: 420px;
   }
 
+  /* Trip cards side by side along the bottom of the map, above the attribution */
   .telemetry-overlay {
-    top: 10px !important;
-    right: 10px !important;
+    top: auto !important;
+    bottom: 22px !important;
+    left: 8px !important;
+    right: 8px !important;
+    flex-direction: row !important;
     gap: 6px !important;
   }
 
   .telemetry-overlay .glass-panel {
+    flex: 1 1 0;
     min-width: 0 !important;
-    padding: 6px 10px !important;
-    font-size: 0.78rem;
+    padding: 6px 8px !important;
+    font-size: 0.72rem;
   }
 
   .telemetry-overlay h4 {
     margin-bottom: 4px !important;
+    font-size: 0.78rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .telemetry-overlay .tele-road {
+    max-width: 90px !important;
   }
 }
