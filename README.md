@@ -18,6 +18,7 @@ This is the demo application of our B.Tech project at **ABV-IIITM Gwalior** on t
 - **Like-for-Like Comparison:** Both routes are timed in the same forecast traffic, so the difference comes from the routes and not from the way they are measured.
 - **Green Route Planning:** Estimates distance, travel time, fuel consumption and CO₂ emissions.
 - **Interactive Visualisation:** Displays routes, road names, vehicle speeds and animated playback.
+- **Desktop and Phone:** On narrow screens the panel sits above the map and the trip cards run along the bottom of the map.
 
 ---
 
@@ -37,11 +38,14 @@ This is the demo application of our B.Tech project at **ABV-IIITM Gwalior** on t
 ## 🗺️ How to Use
 
 1. Open the [live demo](https://fleetmaster-api.vercel.app/).
-2. **Click the map** to place the depot (first click), then up to 9 delivery stops. Keep points within central Beijing (roughly inside the 4th Ring Road).
+2. **Click inside the dashed box** on the map to place the depot (first click), then up to 9 delivery stops. The box is the routing area in central Beijing; a click outside it is ignored and a hint explains why.
 3. Press **Deploy Fleet**.
-4. Compare the two routes using **Both**, **TD+ACO** and **Static**. Use the **Playback Center** to animate the vehicles and observe road names, speeds and progress.
+4. Compare the two routes using **Both**, **TD+ACO** and **Static**. Use the **Playback Center** to play, pause, restart or change the speed (0.5×, 1×, 2×). While a vehicle drives, its card shows the current road, its speed and the elapsed time; once the vehicle is back at the depot, the card shows the trip's average speed and total time.
+5. Press **Reset** to plan a new route. While results are shown, clicks on the map do not add points.
 
-> The backend runs on Render's free tier and sleeps when idle, so the first request can take approximately 40 seconds while it wakes up.
+> The backend runs on Render's free tier and sleeps when idle, so the first request can take 30–60 seconds while it wakes up; the page shows a hint while it waits.
+
+<p align="center"><img src="docs/screenshot_mobile.png" alt="The demo on a phone: the panel above the map, the trip cards along the bottom" width="260"></p>
 
 ---
 
@@ -242,11 +246,24 @@ td-dijkstra-aco-router/
 │   └── synthetic_fleet.json       # Vehicle parameters (the first vehicle is used)
 ├── config/default_config.yaml     # Grid and vehicle parameters
 ├── ui/                            # React 19 + Vite + React-Leaflet frontend
-│   └── src/App.jsx                # Map, controls, metrics and playback
-└── docs/screenshot.png
+│   └── src/
+│       ├── App.jsx                # Map, controls, metrics and playback
+│       ├── routeState.js          # Vehicle position, road and speed at a playback time
+│       ├── ResearchPanel.jsx      # "Research study: results" panel
+│       └── index.css              # Styles, including the phone layout
+└── docs/                          # Screenshots (desktop and phone)
 ```
 
 The repository holds only what the web app needs. The files of the earlier offline pipeline (`main.py`, the notebooks, the other routing and learning modules and their output files) were removed; they remain in the git history up to commit `43d858e`.
+
+---
+
+## 📝 Recent Changes to the Web App
+
+- **31 Dec 2026** (`2417782`): On phones, the two trip cards sit side by side along the bottom of the map, and the map fits the route above them, so they no longer cover the route.
+- **31 Dec 2026** (`b6eff66`): The selected view button (**Both**, **TD+ACO**, **Static**) is readable. The **START / END** label sits above the depot with a pointer, so the vehicle marker no longer covers it.
+- **31 Dec 2026** (`4f1b1fc`): The map now appears on phones; before, the fixed-width panel left it 0 px wide. Metric values stay on one line.
+- **15 Dec 2026** (`f965390`): At the end of playback the trip cards show "Back at depot" with the average speed and trip time, instead of a speed of 0 km/h. The routing area is drawn as a dashed box and clicks outside it are rejected, and the page shows a hint while the backend wakes up.
 
 ---
 
