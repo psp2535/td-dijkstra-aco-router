@@ -334,7 +334,18 @@ body {
   font-size: 14px;
 }
 
+.custom-label-icon {
+  overflow: visible;
+}
+
+/* Label sits above its point, with a pointer down to it */
 .marker-label {
+  position: absolute;
+  left: 0;
+  bottom: 16px;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  line-height: 1.2;
   padding: 4px 12px;
   border-radius: 14px;
   color: white;
@@ -343,6 +354,16 @@ body {
   border: 2px solid white;
   box-shadow: 0 4px 10px rgba(0,0,0,0.5);
   text-align: center;
+}
+
+.marker-label::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 100%;
+  transform: translateX(-50%);
+  border: 7px solid transparent;
+  border-top-color: white;
 }
 
 .arrow-icon {
@@ -395,13 +416,16 @@ body {
 }
 
 .view-toggles .btn-primary {
-  background-color: rgba(56, 189, 248, 0.2);
-  color: #38bdf8;
-  border: 1px solid rgba(56, 189, 248, 0.4);
+  /* 'background' (not background-color) also removes the .btn-primary gradient */
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
+  font-weight: 600;
+  border: 1px solid rgba(56, 189, 248, 0.6);
+  box-shadow: none;
 }
 
 .view-toggles .btn-primary:hover {
-  background-color: rgba(56, 189, 248, 0.3);
+  background: rgba(56, 189, 248, 0.3);
 }
 
 /* Research results panel */

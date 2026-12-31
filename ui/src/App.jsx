@@ -57,9 +57,11 @@ const createNumberedIcon = (number, color, isDimmed) => {
 const createLabelIcon = (label, color, isDimmed) => {
   return L.divIcon({
     className: 'custom-label-icon',
+    // Zero-size icon at the point; the label is drawn above it (see .marker-label)
+    // so that the vehicle marker at the depot does not cover the text.
     html: `<div class="marker-label" style="background-color: ${color}; opacity: ${isDimmed ? 0.4 : 1};">${label}</div>`,
-    iconSize: [60, 28],
-    iconAnchor: [30, 14]
+    iconSize: [0, 0],
+    iconAnchor: [0, 0]
   });
 };
 
